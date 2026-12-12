@@ -293,7 +293,7 @@ b.neg{font-weight:800;text-decoration:underline;text-decoration-thickness:3px;te
   <div class="row"><img id="hface" alt=""><div><div id="hname" class="jua" style="font-size:18px"></div><div id="hearts" aria-label="생명력"></div></div></div>
   <div id="hlabel" class="jua" style="font-size:18px"></div>
   <div class="row"><span id="hstars" class="jua" style="font-size:18px"></span><span id="savestat"></span>
-    <button class="btn hudbtn" id="hbRest">🍀 쉼터</button><button class="btn hudbtn" id="hbHelp">❓ 도움말</button><button class="btn hudbtn" id="hbWorld">전국 지도</button><button class="btn hudbtn" id="hbDogam">도감</button><button class="btn hudbtn" id="hbFull" title="전체 화면">⛶ 전체 화면</button></div>
+    <button class="btn hudbtn" id="hbBgm" title="배경음악 켜고 끄기">🎵</button><button class="btn hudbtn" id="hbSnd" title="소리 켜고 끄기">🔊</button><button class="btn hudbtn" id="hbRest">🍀 쉼터</button><button class="btn hudbtn" id="hbHelp">❓ 도움말</button><button class="btn hudbtn" id="hbWorld">전국 지도</button><button class="btn hudbtn" id="hbDogam">도감</button><button class="btn hudbtn" id="hbFull" title="전체 화면">⛶ 전체 화면</button></div>
 </div>
 
 <!-- 1. 로그인 -->
@@ -949,6 +949,104 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
 
   /* ───────── 상태 ───────── */
   var st = null, practice = false;
+  var SFX = (function () {
+    var ac = null, on = true, last = {};
+    try { on = localStorage.getItem('sasin4h_snd') !== '0'; } catch (e) {}
+    function ctx() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { ac = null; } return ac; }
+    function tone(t, f, d, type, v, f2) {
+      var o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sine'; o.frequency.setValueAtTime(f, t);
+      if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v || 0.12, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.03);
+    }
+    function noise(t, d, v, f1, f2) {
+      var n = Math.max(1, Math.floor(ac.sampleRate * d)), buf = ac.createBuffer(1, n, ac.sampleRate), data = buf.getChannelData(0), i;
+      for (i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
+      var s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = buf; fl.type = 'bandpass'; fl.frequency.setValueAtTime(f1, t); fl.frequency.exponentialRampToValueAtTime(f2, t + d);
+      g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.connect(fl); fl.connect(g); g.connect(ac.destination); s.start(t); s.stop(t + d + 0.02);
+    }
+    function seq(t, notes, d, type, v, gap) { notes.forEach(function (f, i) { tone(t + i * (gap || d), f, d, type, v); }); }
+    var S = {
+      tick: function (t) { tone(t, 660, 0.09, 'sine', 0.12); },
+      flip: function (t) { tone(t, 520, 0.07, 'triangle', 0.11); },
+      throw: function (t) { noise(t, 0.14, 0.18, 1800, 500); tone(t, 520, 0.12, 'triangle', 0.07, 260); },
+      hit: function (t) { tone(t, 320, 0.13, 'square', 0.1, 120); noise(t, 0.08, 0.12, 1200, 400); },
+      catch: function (t) { seq(t, [523, 659, 784], 0.1, 'sine', 0.14, 0.07); },
+      skill: function (t) { seq(t, [880, 1175, 1568], 0.12, 'triangle', 0.1, 0.05); },
+      ouch: function (t) { tone(t, 220, 0.26, 'sawtooth', 0.12, 80); },
+      shield: function (t) { tone(t, 900, 0.16, 'sine', 0.13, 1500); },
+      wilt: function (t) { seq(t, [330, 262, 196], 0.22, 'sine', 0.14, 0.17); },
+      tower: function (t) { tone(t, 110, 0.35, 'sawtooth', 0.1, 70); },
+      quiz: function (t) { seq(t, [784, 988], 0.14, 'sine', 0.13, 0.1); },
+      right: function (t) { seq(t, [523, 659, 784, 1047], 0.12, 'sine', 0.14, 0.08); },
+      wrong: function (t) { tone(t, 190, 0.28, 'square', 0.09, 140); },
+      match: function (t) { seq(t, [660, 880], 0.12, 'sine', 0.13, 0.08); },
+      miss: function (t) { tone(t, 240, 0.14, 'sine', 0.1, 190); },
+      win: function (t) { seq(t, [523, 659, 784, 659, 784, 1047], 0.16, 'triangle', 0.14, 0.13); },
+      lose: function (t) { seq(t, [392, 330, 262, 196], 0.25, 'sine', 0.13, 0.2); }
+    };
+    return {
+      p: function (name) { if (!on || !S[name]) return; var a = ctx(); if (!a) return; var t = a.currentTime; if (last[name] && t - last[name] < 0.04) return; last[name] = t; try { S[name](t); } catch (e) {} },
+      toggle: function () { on = !on; try { localStorage.setItem('sasin4h_snd', on ? '1' : '0'); } catch (e) {} if (on) this.p('tick'); return on; },
+      isOn: function () { return on; },
+      ac: function () { return ctx(); }
+    };
+  })();
+  var BGM = (function () {
+    var BPM = 88, B = 60 / BPM, on = true, started = false, timer = null, nextT = 0, bar = 0, out = null, ac = null;
+    try { on = localStorage.getItem('sasin4h_bgm') !== '0'; } catch (e) {}
+    var CH = { G: [196, 247, 294, 98, 147], Em: [165, 196, 247, 82, 123], C: [131, 165, 196, 131, 98], D: [147, 185, 220, 73, 110], Am: [110, 131, 165, 110, 82] };
+    var PROG = ['G', 'Em', 'C', 'D', 'G', 'Em', 'C', 'D', 'C', 'G', 'Am', 'D', 'C', 'D', 'G', 'G'];
+    var MEL = [
+      [[0, 494, 1.5], [1.5, 440, 0.5], [2, 392, 2]], [[0, 659, 1], [1, 587, 1], [2, 494, 2]], [[0, 659, 1.5], [1.5, 587, 0.5], [2, 523, 2]], [[0, 587, 1], [1, 440, 1], [2, 494, 1.5], [3.5, 440, 0.5]],
+      [[0, 587, 1.5], [1.5, 494, 0.5], [2, 392, 1], [3, 440, 1]], [[0, 494, 1], [1, 659, 1], [2, 784, 2]], [[0, 659, 1], [1, 784, 1], [2, 659, 1], [3, 587, 1]], [[0, 587, 2], [2, 440, 2]],
+      [[0, 392, 1], [1, 523, 1], [2, 659, 2]], [[0, 587, 1.5], [1.5, 494, 0.5], [2, 587, 2]], [[0, 523, 1], [1, 659, 1], [2, 440, 2]], [[0, 440, 1], [1, 587, 1], [2, 494, 1], [3, 440, 1]],
+      [[0, 659, 0.5], [0.5, 587, 0.5], [1, 523, 1], [2, 659, 2]], [[0, 587, 1], [1, 659, 1], [2, 587, 1], [3, 494, 1]], [[0, 392, 1], [1, 494, 1], [2, 587, 2]], [[0, 494, 2], [2, 392, 2]]
+    ];
+    function setup() {
+      ac = SFX.ac(); if (!ac || out) return !!ac;
+      var master = ac.createGain(); master.gain.value = 0.8; master.connect(ac.destination);
+      var dry = ac.createGain(); dry.gain.value = 0.85; dry.connect(master);
+      var conv = ac.createConvolver(), n = Math.floor(ac.sampleRate * 1.6), ir = ac.createBuffer(2, n, ac.sampleRate), c, i;
+      for (c = 0; c < 2; c++) { var d = ir.getChannelData(c); for (i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.6); }
+      conv.buffer = ir; var wet = ac.createGain(); wet.gain.value = 0.35; conv.connect(wet); wet.connect(master);
+      out = ac.createGain(); out.gain.value = 1; out.connect(dry); out.connect(conv);
+      return true;
+    }
+    function note(t, f, d, type, v, atk, tail) {
+      var o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + (atk || 0.01)); g.gain.exponentialRampToValueAtTime(0.0001, t + d + (tail || 0.05));
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + d + (tail || 0.05) + 0.05); return o;
+    }
+    function scheduleBar(t, idx) {
+      var k = idx % 16, ch = CH[PROG[k]], i;
+      [ch[0], ch[1], ch[2]].forEach(function (f) { note(t, f, B * 4 - 0.2, 'sine', 0.022, 0.6, 0.5); });
+      note(t, ch[3], B * 1.8, 'triangle', 0.09, 0.015, 0.2); note(t + B * 2, ch[4], B * 1.8, 'triangle', 0.07, 0.015, 0.2);
+      var order = [0, 1, 2, 1, 0, 1, 2, 1];
+      for (i = 0; i < 8; i++) note(t + i * B / 2, ch[order[i]] * 2, 0.28, 'triangle', 0.035, 0.008, 0.25);
+      MEL[k].forEach(function (m) {
+        var o = note(t + m[0] * B, m[1], m[2] * B * 0.92, 'sine', 0.075, 0.06, 0.3);
+        var lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 5; lg.gain.value = 3; lfo.connect(lg); lg.connect(o.frequency); lfo.start(t + m[0] * B); lfo.stop(t + m[0] * B + m[2] * B + 0.4);
+        note(t + m[0] * B, m[1] * 2, m[2] * B * 0.6, 'sine', 0.012, 0.06, 0.2);
+      });
+      if (Math.random() < 0.3) { var bt = t + B * (0.5 + Math.random() * 3), j; for (j = 0; j < 3; j++) { var o2 = note(bt + j * 0.13, 2600, 0.07, 'sine', 0.018, 0.005, 0.03); o2.frequency.exponentialRampToValueAtTime(3500 + j * 200, bt + j * 0.13 + 0.07); } }
+    }
+    function tickSched() {
+      if (!on || !ac) return;
+      while (nextT < ac.currentTime + 1.2) { scheduleBar(nextT, bar); nextT += B * 4; bar++; }
+    }
+    function run() { if (!setup()) return; if (timer) return; nextT = ac.currentTime + 0.15; timer = setInterval(tickSched, 250); tickSched(); }
+    function halt() { if (timer) { clearInterval(timer); timer = null; } if (out) { var o = out; out = null; try { o.gain.setTargetAtTime(0, ac.currentTime, 0.15); setTimeout(function () { try { o.disconnect(); } catch (e) {} }, 800); } catch (e) {} } }
+    document.addEventListener('visibilitychange', function () { if (!ac) return; if (document.hidden) { try { ac.suspend(); } catch (e) {} } else if (started && on) { try { ac.resume(); } catch (e) {} } });
+    return {
+      start: function () { if (started) return; started = true; if (on) run(); },
+      toggle: function () { on = !on; try { localStorage.setItem('sasin4h_bgm', on ? '1' : '0'); } catch (e) {} if (on) { started = true; run(); } else halt(); return on; },
+      isOn: function () { return on; },
+      _render: function (a, dest, sec) { ac = a; out = a.createGain(); out.connect(dest); var t = 0, i = 0; while (t < sec) { scheduleBar(t, i++); t += B * 4; } }
+    };
+  })();
+  document.addEventListener('pointerdown', function () { BGM.start(); }, true);
+  document.addEventListener('keydown', function () { BGM.start(); }, true);
   var cSel = -1, curR = (function () { for (var i = 0; i < D.REGIONS.length; i++) if (D.REGIONS[i].ready) return i + 1; return 1; })(), view = 'vLogin';
   var selMode = 'first', selPick = null, bonusFrom = 'world', restMode = false, bonusReg = 0, newTitles = [];
   var VIEWS = ['vLogin', 'vSelect', 'vWorld', 'vRegion', 'vBonus', 'vCard', 'vCardEnd', 'vReview', 'vOrder', 'vPiece', 'vDef', 'vDogam', 'vRegionClear'];
@@ -960,6 +1058,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
   }
   function ready(i) { return i && i.complete && i.naturalWidth; }
 
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('.btn, .lv, .gc'); if (b && b.id !== 'hbSnd') SFX.p('tick'); }, true);
   function persist() { try { localStorage.setItem('sasin4h', JSON.stringify(st)); } catch (e) {} }
   function guardian() { return D.GUARDIANS[st.guardian]; }
   function region() { return D.REGIONS[curR - 1]; }
@@ -1437,7 +1536,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
   function stunThief(th, sec, frozen) {
     leaveDig(th); th.state = frozen ? 'frozen' : 'stun'; th.stunT = sec; th.windT = 0; th.capT = 0; th.revealT = Math.max(th.revealT, 1.5);
   }
-  function catchThief(th) {
+  function catchThief(th) { SFX.p('catch');
     th.state = 'caught'; th.active = false; B.captured++; if (B.captured === 1 && (st.capHint || 0) < 2) { st.capHint = (st.capHint || 0) + 1; persist(); } spawnDrift(th.x, th.y - 20, st.guardian); floatTxt(th.x, th.y - 60, '잡았다!', '#2F8F83'); doShake(0.3, '#FFF3B0'); toast('악당을 잡았어요! (' + B.captured + '/' + B.thieves.length + ')');
   }
   function thiefThrow(th) {
@@ -1507,7 +1606,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
         s.dig += rate * dt;
         if (Math.random() < dt * 6) puff(s.x + (Math.random() - 0.5) * 30, s.y + 10, (Math.random() - 0.5) * 70, -70 - Math.random() * 60, 3 + Math.random() * 3, 'rgba(122,90,58,', 0.7);
         if (s.dig >= 1) {
-          s.state = 'looted'; s.dig = 1; B.looted++; doShake(0.5, '#E8654A'); burst(s.x, s.y, '#E8433B', true); toast(s.d.name + '이(가) 시들었어요! (' + B.looted + '/2)');
+          SFX.p('wilt'); s.state = 'looted'; s.dig = 1; B.looted++; doShake(0.5, '#E8654A'); burst(s.x, s.y, '#E8433B', true); toast(s.d.name + '이(가) 시들었어요! (' + B.looted + '/2)');
           B.thieves.forEach(function (th) { if (th.active && th.site === i && (th.state === 'dig' || th.state === 'arrive')) { th.state = 'arrive'; goSite(th); } });
           s.diggers = 0;
         }
@@ -1533,7 +1632,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
   function releaseThrow() {
     var Wp = D.WEAPONS[st.guardian], tgt = nearestVisibleThief(Wp.range * 1.5), ang = tgt ? Math.atan2(tgt.y - P.y, tgt.x - P.x) : B.thr.ang;
     B.thr.ang = ang; B.thr.fired = true; dirP = Math.cos(ang) >= 0 ? 1 : -1;
-    B.projs.push({ from: 'guardian', type: Wp.type, x: P.x, y: P.y - 10, vx: Math.cos(ang) * Wp.speed, vy: Math.sin(ang) * Wp.speed, d: 0, range: Wp.range, r: Wp.hitR || 14, rot: 0, back: false, hit: {}, age: 0, ox: P.x, oy: P.y - 10, ang: ang });
+    SFX.p('throw'); B.projs.push({ from: 'guardian', type: Wp.type, x: P.x, y: P.y - 10, vx: Math.cos(ang) * Wp.speed, vy: Math.sin(ang) * Wp.speed, d: 0, range: Wp.range, r: Wp.hitR || 14, rot: 0, back: false, hit: {}, age: 0, ox: P.x, oy: P.y - 10, ang: ang });
     floatTxt(P.x, P.y - 66, '휙!', '#3B2A20');
   }
   function updateThrow(dt) {
@@ -1600,7 +1699,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
         if (th.active && th.state === 'dig' && B.sites[th.site] && B.sites[th.site].state === 'ok') { stunThief(th, fz, false); th.zzT = fz; floatTxt(th.x, th.y - 55, '기절!', '#1E8A86'); burst(th.x, th.y, '#2FA7A0', false); }
       });
     }
-    B.cdSkill = g.cd; doShake(0.12, '#fff');
+    SFX.p('skill'); B.cdSkill = g.cd; doShake(0.12, '#fff');
   }
   function spawnFire(x, y) {
     var Wp = D.WEAPONS.jj; B.fires.push({ x: x, y: y, t: Wp.fire, max: Wp.fire, r: Wp.radius, burn: Wp.burn });
@@ -1617,7 +1716,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
       petals.push({ kind: kind, x: x + (Math.random() - 0.5) * 26, y: y + (Math.random() - 0.5) * 18, vx: Math.cos(a) * sp, vy: -34 - Math.random() * 30, rot: Math.random() * 6.283, vr: (Math.random() - 0.5) * 2.2, t: 0, life: 2.6 + Math.random() * 1.2, sz: (kind === 'leaf' ? 5 : 3.5) + Math.random() * 3, col: pal[Math.floor(Math.random() * pal.length)], ph: Math.random() * 6.283 });
     }
   }
-  function hitThief(th, pr) {
+  function hitThief(th, pr) { SFX.p('hit');
     var Wp = D.WEAPONS[st.guardian];
     if (B.captured === 0 && (st.capHint || 0) < 2 && !B.capHinted) { B.capHinted = true; toast('멈춘 악당 곁에 가까이 붙어서 0.2초만 있으면 잡아요!'); toastT = 3.2; }
     if (Wp.type === 'axe') {
@@ -1641,14 +1740,14 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
   }
   function hitGuardian(pr) {
     if (B.inv > 0) return;
-    if (B.shield > 0) { B.shield = 0; B.inv = 1.0; floatTxt(P.x, P.y - 70, '방패!', '#1E8A86'); burst(P.x, P.y, '#2FA7A0', false); return; }
-    B.life--; B.hits++; B.inv = 1.5; floatTxt(P.x, P.y - 70, '아야! -1', '#E8433B'); burst(P.x, P.y, '#E8433B', false); doShake(0.45, '#E8654A'); hud();
+    if (B.shield > 0) { SFX.p('shield'); B.shield = 0; B.inv = 1.0; floatTxt(P.x, P.y - 70, '방패!', '#1E8A86'); burst(P.x, P.y, '#2FA7A0', false); return; }
+    SFX.p('ouch'); B.life--; B.hits++; B.inv = 1.5; floatTxt(P.x, P.y - 70, '아야! -1', '#E8433B'); burst(P.x, P.y, '#E8433B', false); doShake(0.45, '#E8654A'); hud();
     if (B.life <= 0) endBattle(false, 'life');
   }
   /* 감시탑: 악당이 세운 방어 도구예요. 악당을 모두 잡으면 깨어나서, 사정거리 안의 신수에게 화살을 쏴요. */
   var testNoTowers = false;
   function activateTowers() {
-    B.towersOn = true;
+    SFX.p('tower'); B.towersOn = true;
     B.towers.forEach(function (t) { t.state = 'idle'; t.cd = 1.0 + Math.random() * 1.2; burst(t.x, t.y - 90, '#E8433B', true); });
     toast('악당을 모두 잡았어요! 그런데 감시탑이 깨어났어요. 화살을 조심해요!'); toastT = 3.2; doShake(0.35, '#E8433B');
   }
@@ -1707,7 +1806,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
   }
 
   /* 퀴즈 */
-  function openQuiz(si) {
+  function openQuiz(si) { SFX.p('quiz');
     var s = B.sites[si]; phase = 'quiz'; B.quiz = { si: si, qi: (B.level - 1) * 5 + si };
     var q = s.d.qs[B.quiz.qi]; lastQ = B.quiz.qi;
     $('qSite').textContent = s.d.name; $('qClue').textContent = s.d.clue; $('qText').innerHTML = emph(q.q); $('qMsg').textContent = '';
@@ -1723,6 +1822,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
   function isBad(b) { return b.className.indexOf('bad') >= 0; }
   function markSel() { Array.prototype.forEach.call(qBtns(), function (b, k) { b.classList.toggle('ksel', k === qSel && !isBad(b)); }); }
   function tick() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); var o = actx.createOscillator(), g = actx.createGain(); o.type = 'sine'; o.frequency.value = 660; g.gain.setValueAtTime(0.0001, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.12, actx.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + 0.09); o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.1); } catch (e) {} }
+  function tick() { SFX.p('tick'); }
   window.addEventListener('keydown', function (e) {
     var quiz = phase === 'quiz' && curOv === 'ovQuiz', done = phase === 'done' && curOv === 'ovDone', clr = curOv === 'ovClear' || curOv === 'ovLevels' || view === 'vBonus' || view === 'vCardEnd';
     if ((!quiz && !done && !clr) || $('ovHelp').className.indexOf(' on') >= 0) return;
@@ -1749,7 +1849,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
     var s = B.sites[B.quiz.si], q = s.d.qs[B.quiz.qi], oi = +b.getAttribute('data-o'), ok = oi === q.ans;
     C.recordAnswer(st, s.d.id, B.quiz.qi, ok, s.d.qs.length);
     if (!practice && S) S.logAnswer(s.d.id + 'q' + (B.quiz.qi + 1), ok, curR);
-    if (!ok) { b.className = 'opt bad'; B.timeLeft = Math.max(1, B.timeLeft - 5); $('qHint').style.display = 'block'; $('qMsg').textContent = '아쉬워요. 시간이 5초 줄었어요. 힌트를 읽고 다시 골라요.'; return; }
+    SFX.p(ok ? 'right' : 'wrong'); if (!ok) { b.className = 'opt bad'; B.timeLeft = Math.max(1, B.timeLeft - 5); $('qHint').style.display = 'block'; $('qMsg').textContent = '아쉬워요. 시간이 5초 줄었어요. 힌트를 읽고 다시 골라요.'; return; }
     var first = !st.dogam[s.d.id]; s.state = 'protected'; B.protectedN++; st.dogam[s.d.id] = 1; persist();
     B.thieves.forEach(function (th) { if (th.active && th.site === B.quiz.si && (th.state === 'dig' || th.state === 'arrive')) { if (th.state === 'dig') s.diggers = Math.max(0, s.diggers - 1); th.state = 'arrive'; goSite(th); } });
     s.diggers = 0; s.dig = 0; s.ward = 0;
@@ -1785,7 +1885,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
       $('cText').innerHTML += '<div class="newtitle" style="background:#E8F7EE;border-color:#5BB98C;color:#1E6B4A">🎉 ' + curR + '지역의 레벨 5개를 모두 깼어요!</div>';
       $('cBtn').onclick = function () { openRegionClear(curR); };
     }
-    overlays('ovClear'); hud();
+    SFX.p(win ? 'win' : 'lose'); overlays('ovClear'); hud();
   }
 
   function unstick() {
@@ -1863,6 +1963,8 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
     $('pHelp').onclick = function () { showHelp({ back: 'ovPause' }); };
     $('hbHelp').onclick = function () { if (phase === 'play') pause(); showHelp({ back: phase === 'pause' ? 'ovPause' : curOv }); };
     $('hbWorld').onclick = function () { leave(); openWorld(); };
+    $('hbBgm').textContent = BGM.isOn() ? '🎵' : '🔕'; $('hbBgm').style.opacity = BGM.isOn() ? 1 : 0.6; $('hbBgm').onclick = function () { var o = BGM.toggle(); $('hbBgm').textContent = o ? '🎵' : '🔕'; $('hbBgm').style.opacity = o ? 1 : 0.6; this.blur(); };
+    $('hbSnd').textContent = SFX.isOn() ? '🔊' : '🔇'; $('hbSnd').onclick = function () { $('hbSnd').textContent = SFX.toggle() ? '🔊' : '🔇'; this.blur(); };
     $('hbRest').onclick = function () { bonusFrom = view === 'vRegion' ? 'region' : 'world'; leave(); openBonus('free'); };
     $('hbDogam').onclick = function () { leave(); openDogam(); };
   }
@@ -2366,14 +2468,14 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
   }
   function flip(i) {
     if (busyCard || deck[i].up || deck[i].done) return;
-    deck[i].up = true; upIdx.push(i); drawCards();
+    SFX.p('flip'); deck[i].up = true; upIdx.push(i); drawCards();
     if (upIdx.length === 2) {
       var a = deck[upIdx[0]], b = deck[upIdx[1]];
-      if (a.k === b.k) { a.done = b.done = true; a.up = b.up = false; upIdx = []; matched++; drawCards(); if (matched === 4) endCard(); }
-      else { mistakes++; busyCard = true; setTimeout(function () { a.up = b.up = false; upIdx = []; busyCard = false; drawCards(); }, 800); }
+      if (a.k === b.k) { SFX.p('match'); a.done = b.done = true; a.up = b.up = false; upIdx = []; matched++; drawCards(); if (matched === 4) endCard(); }
+      else { SFX.p('miss'); mistakes++; busyCard = true; setTimeout(function () { a.up = b.up = false; upIdx = []; busyCard = false; drawCards(); }, 800); }
     }
   }
-  function endCard() {
+  function endCard() { SFX.p('win');
     var stars = C.starsFromMistakes(mistakes);
     var res = withTitles(function () { return C.applyBonusResult(D, st, curR, 'card', stars); });
     persist(); hud();
@@ -2386,7 +2488,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
   }
 
   /* 쉼터의 보너스 게임이 끝났을 때(공통): 별 기록을 저장하고 결과 화면을 보여줘요 */
-  function bonusEnd(key, stars, title, html, againFn) {
+  function bonusEnd(key, stars, title, html, againFn) { SFX.p(stars > 0 ? 'win' : 'lose');
     var res = withTitles(function () { return C.applyBonusResult(D, st, curR, key, stars); }); persist(); hud();
     $('ceTitle').textContent = title; $('ceStars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
     $('ceText').innerHTML = html + '<br>별 기록 +' + res.starsGain + ' (최고 ' + res.best + '개)';
@@ -2421,7 +2523,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
     var it = rv.items[rv.i], site = findSite(it.siteId), q = site.qs[it.qi], ok = o === q.ans;
     if (rv.tries === 0) { C.recordAnswer(st, site.id, it.qi, ok, site.qs.length); persist(); if (ok) rv.firstOk++; }
     rv.tries++;
-    if (ok) {
+    SFX.p(ok ? 'right' : 'wrong'); if (ok) {
       rv.done = true; if (btn) btn.className = 'opt good'; $('rvMsg').textContent = '맞았어요! ' + q.fb; $('rvNext').style.display = ''; $('rvNext').textContent = rv.i + 1 >= rv.items.length ? '결과 보기' : '다음 문제'; $('rvHint').style.display = 'none';
     } else {
       if (btn) btn.className = 'opt bad'; $('rvMsg').textContent = rv.tries >= 2 ? '아쉬워요. 힌트: ' + q.hint : '다시 생각해 봐요. 다른 답을 눌러도 돼요.';
@@ -2463,11 +2565,11 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
     if (!od || od.done || od.used[i]) return;
     var card = od.cards[i], next = od.truth[od.placed.length];
     if (card === next) {
-      od.used[i] = true; od.placed.push(card); od.streak = 0; $('odMsg').className = 'msg'; $('odMsg').textContent = '맞아요! ' + (od.placed.length < od.cards.length ? '다음 차례는?' : '');
+      SFX.p('right'); od.used[i] = true; od.placed.push(card); od.streak = 0; $('odMsg').className = 'msg'; $('odMsg').textContent = '맞아요! ' + (od.placed.length < od.cards.length ? '다음 차례는?' : '');
       if (od.placed.length === od.cards.length) { od.done = true; drawOrder(); endOrder(); return; }
       drawOrder();
     } else {
-      od.mistakes++; od.streak++; $('odMsg').className = 'msg err'; $('odMsg').textContent = od.streak >= 2 ? '아직이에요. 카드에 몇 번째인지 알려 줄게요!' : '아직이에요. 다른 카드를 눌러 봐요.';
+      SFX.p('wrong'); od.mistakes++; od.streak++; $('odMsg').className = 'msg err'; $('odMsg').textContent = od.streak >= 2 ? '아직이에요. 카드에 몇 번째인지 알려 줄게요!' : '아직이에요. 다른 카드를 눌러 봐요.';
       if (btn) { btn.className = 'odcard shake'; setTimeout(function () { if (od) drawOrder(); }, 380); } else drawOrder();
     }
   }
@@ -2502,7 +2604,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
     if (!pz || pz.done || pz.perm[i] === i) return;
     if (pz.sel < 0) { pz.sel = i; drawPiece(); return; }
     if (pz.sel === i) { pz.sel = -1; drawPiece(); return; }
-    pz.perm = C.swapPieces(pz.perm, pz.sel, i); pz.moves++; pz.sel = -1;
+    SFX.p('flip'); pz.perm = C.swapPieces(pz.perm, pz.sel, i); pz.moves++; pz.sel = -1;
     var fixed = pz.perm.filter(function (v, k) { return v === k; }).length;
     $('pzMsg').textContent = '바꾼 횟수 ' + pz.moves + '번 · 맞춘 조각 ' + fixed + ' / ' + C.PIECES;
     drawPiece();
@@ -2537,7 +2639,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
     if (!df || !df.run || df.s.over) return { hit: false };
     var res = C.defTap(df.s, x, y), wt = D.WEAPONS[st.guardian] ? D.WEAPONS[st.guardian].type : 'pearl';
     if (res.hit) {
-      df.atk = THROW_TOTAL; df.proj.push({ x0: C.DEF.gate + 60, y0: 218, x1: res.th.x, y1: C.defY(res.th), t: 0, col: DEF_PROJ[wt] || '#fff' });
+      SFX.p(res.dead ? 'catch' : 'hit'); df.atk = THROW_TOTAL; df.proj.push({ x0: C.DEF.gate + 60, y0: 218, x1: res.th.x, y1: C.defY(res.th), t: 0, col: DEF_PROJ[wt] || '#fff' });
       df.fx.push({ x: res.th.x, y: C.defY(res.th) - 40, t: 0, txt: res.dead ? '쫓아냈어요!' : '으악!', col: res.dead ? '#2F8F83' : '#E8654A' });
     } else { df.atk = THROW_TOTAL; df.fx.push({ x: x, y: y, t: 0, txt: '', col: '#fff', miss: true }); }
     return res;
@@ -2549,7 +2651,7 @@ if (typeof module !== 'undefined') module.exports = SasinStore;
   function stepDef(dt) {
     if (!df || !df.run) return;
     var ev = C.defStep(df.s, dt);
-    ev.forEach(function (e) { if (e.t === 'steal') { df.flash = 0.5; df.fx.push({ x: C.DEF.gate, y: C.defY(e.th) - 30, t: 0, txt: '앗! 빼앗겼어요', col: '#E8433B' }); } });
+    ev.forEach(function (e) { if (e.t === 'steal') { SFX.p('ouch'); df.flash = 0.5; df.fx.push({ x: C.DEF.gate, y: C.defY(e.th) - 30, t: 0, txt: '앗! 빼앗겼어요', col: '#E8433B' }); } });
     df.proj.forEach(function (p) { p.t += dt; }); df.proj = df.proj.filter(function (p) { return p.t < 0.16; });
     df.fx.forEach(function (f) { f.t += dt; }); df.fx = df.fx.filter(function (f) { return f.t < 0.9; });
     if (df.flash > 0) df.flash -= dt; if (df.atk > 0) df.atk -= dt;
